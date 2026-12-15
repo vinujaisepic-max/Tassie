@@ -4,6 +4,9 @@
 
 [build.environment]
   NODE_VERSION = "20"
+  # VITE_MAPTILER_KEY is a browser key by design (it must ship to the page).
+  # Protect it by restricting it to your Netlify domain in MapTiler, not by hiding it here.
+  SECRETS_SCAN_OMIT_KEYS = "VITE_MAPTILER_KEY"
 
 [[headers]]
   for = "/*"
