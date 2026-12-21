@@ -36,9 +36,13 @@ export default function DroneRouteTour({ step, isMobile, reducedMotion, theme }:
   const mapSide: MapSide = !inTour ? "full" : stopIndex % 2 === 0 ? "right" : "left";
   const panelSide = mapSide === "right" ? "left" : "right";
 
-  const route = useMemo(
-    () => (inTour ? STOPS.slice(0, stopIndex + 1).map((s) => s.coordinates) : []),
+  const routes = useMemo(
+    () => (inTour ? [STOPS.slice(0, stopIndex + 1).map((s) => s.coordinates)] : []),
     [inTour, stopIndex],
+  );
+  const routesAhead = useMemo(
+    () => (inTour ? [STOPS.map((s) => s.coordinates)] : []),
+    [inTour],
   );
 
   const activeMarkerId = step <= 4 ? null : step <= 6 ? "ferry" : STOPS[stopIndex].id;
@@ -49,7 +53,8 @@ export default function DroneRouteTour({ step, isMobile, reducedMotion, theme }:
         camera={camera}
         side={mapSide}
         isMobile={isMobile}
-        route={route}
+        routes={routes}
+        routesAhead={routesAhead}
         markers={step >= 5 ? MARKERS : NO_MARKERS}
         activeMarkerId={activeMarkerId}
         durationMs={step === 5 ? ARRIVAL_MS : LEG_MS}
