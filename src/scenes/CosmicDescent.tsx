@@ -2,51 +2,49 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import SkipAnimationButton from "../components/SkipAnimationButton";
 import TypedText from "../components/TypedText";
+import type { View } from "../components/DayScroller";
 
 const SpaceCanvas = lazy(() => import("./space/SpaceCanvas"));
 
 interface Props {
-  step: number; // 0..3 = space stages, 4 = island isolation, 5+ = map
+  step: number; // 0..3 space stages (3 = Tasmania + free scroll unlocked)
+  view: View;
+  introOn: boolean;
   reducedMotion: boolean;
   onSkip: () => void;
 }
 
-export default function CosmicDescent({ step, reducedMotion, onSkip }: Props) {
-  const inAct1 = step <= 4;
-  const [mounted, setMounted] = useState(!reducedMotion && inAct1);
+export default function CosmicDescent({ step, view, introOn, reducedMotion, onSkip }: Props) {
+  const spaceVisible = introOn && view.kind === "top";
+  const [mounted, setMounted] = useState(spaceVisible);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    if (reducedMotion) return;
-    if (inAct1) {
-      setMounted(true);
-      return;
-    }
-    const t = window.setTimeout(() => {
-      setMounted(false);
-      setReady(false);
-    }, 1400);
+    if (!introOn) return;
+    if (spaceVisible) { setMounted(true); return; }
+    const t = window.setTimeout(() => { setMounted(false); setReady(false); }, 1400);
     return () => window.clearTimeout(t);
-  }, [inAct1, reducedMotion]);
+  }, [spaceVisible, introOn]);
 
+  const titleShown = step >= 3 && (view.kind === "top" || view.kind === "iso");
   return (
     <>
-      <div className={`space ${step >= 4 ? "is-faded" : ""} ${ready ? "is-ready" : ""}`} aria-hidden="true">
+      <div className={`space ${spaceVisible ? "" : "is-faded"} ${ready ? "is-ready" : ""}`} aria-hidden="true">
         {mounted && (
           <Suspense fallback={null}>
             <SpaceCanvas stage={Math.min(step, 3)} reducedMotion={reducedMotion} onReady={() => setReady(true)} />
           </Suspense>
         )}
       </div>
-      <section className={`intro ${step >= 3 && step <= 4 ? "show-title" : ""}`} aria-label="Introduction">
+      <section className={`intro ${titleShown ? "show-title" : ""}`} aria-label="Introduction">
         <h1 className="intro__title">
           <span className="sr-only">Tasmania</span>
-          {step >= 3 && !reducedMotion && <TypedText text="Tasmania" reduced={false} delayMs={500} />}
-          {step >= 3 && reducedMotion && <span aria-hidden="true">Tasmania</span>}
+          {step >= 3 && <TypedText text="Tasmania" reduced={!introOn} delayMs={500} />}
         </h1>
-        {step === 0 && <p className="intro__cue">Scroll or swipe to begin</p>}
+        {step === 0 && introOn && <p className="intro__cue">Scroll or swipe to begin</p>}
+        {step >= 3 && view.kind === "top" && <p className="intro__cue">Scroll to explore</p>}
       </section>
-      {inAct1 && !reducedMotion && <SkipAnimationButton onSkip={onSkip} />}
+      {introOn && view.kind === "top" && <SkipAnimationButton onSkip={onSkip} />}
     </>
   );
 }

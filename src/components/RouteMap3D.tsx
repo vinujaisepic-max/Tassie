@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Feature, Polygon } from "geojson";
-import type { LngLat } from "../data/route";
+import type { LngLat } from "../data/trip";
 import tasmaniaData from "../data/tasmania.json";
 
 export interface CameraTarget {
@@ -25,7 +25,8 @@ interface Props {
   camera: CameraTarget;
   side: MapSide;
   isMobile: boolean;
-  route: LngLat[];
+  routes: LngLat[][];
+  routesAhead: LngLat[][];
   markers: MapMarker[];
   activeMarkerId: string | null;
   durationMs: number;
@@ -72,7 +73,7 @@ function paddingFor(el: HTMLElement, side: MapSide, isMobile: boolean) {
 }
 
 export default function RouteMap3D(props: Props) {
-  const { camera, side, isMobile, route, markers, activeMarkerId, durationMs, reducedMotion, theme, maskOpacity } = props;
+  const { camera, side, isMobile, routes, routesAhead, markers, activeMarkerId, durationMs, reducedMotion, theme, maskOpacity } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const placedRef = useRef(false);
@@ -118,6 +119,16 @@ export default function RouteMap3D(props: Props) {
           type: "fill",
           source: "mask",
           paint: { "fill-color": MASK_COLOR, "fill-opacity": 0, "fill-opacity-transition": { duration: 1100, delay: 0 } },
+        });
+      }
+      if (!map.getSource("route-ahead")) {
+        map.addSource("route-ahead", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+        map.addLayer({
+          id: "route-ahead-line",
+          type: "line",
+          source: "route-ahead",
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: { "line-color": "#ffffff", "line-opacity": 0.45, "line-width": 2.5, "line-dasharray": [1.2, 2] },
         });
       }
       if (!map.getSource("route")) {
@@ -182,19 +193,20 @@ export default function RouteMap3D(props: Props) {
     pinsRef.current.forEach((el, id) => el.classList.toggle("is-active", id === activeMarkerId));
   }, [ready, markers, activeMarkerId]);
 
-  // Revealed route line, coloured from the current theme.
+  // Route lines: done (bright, themed) and still to come (faint dashes).
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
-    const src = map.getSource("route") as maplibregl.GeoJSONSource | undefined;
-    src?.setData(
-      route.length >= 2
-        ? { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: route } }
-        : { type: "FeatureCollection", features: [] },
-    );
+    const toData = (lines: LngLat[][]) => ({
+      type: "Feature" as const,
+      properties: {},
+      geometry: { type: "MultiLineString" as const, coordinates: lines.filter((l) => l.length >= 2) },
+    });
+    (map.getSource("route") as maplibregl.GeoJSONSource | undefined)?.setData(toData(routes));
+    (map.getSource("route-ahead") as maplibregl.GeoJSONSource | undefined)?.setData(toData(routesAhead));
     const color = getComputedStyle(document.documentElement).getPropertyValue("--accent-warm").trim();
     map.setPaintProperty("route-line", "line-color", color || "#e07a5f");
-  }, [ready, route, theme]);
+  }, [ready, routes, routesAhead, theme]);
 
   // Mainland mask (island isolation).
   useEffect(() => {

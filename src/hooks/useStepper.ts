@@ -5,13 +5,18 @@ interface Options {
   lockMs: number;
   min?: number;
   initial?: number;
+  /** From this step on, scrolling is free (native). Only "scroll up at the very top" steps back. */
+  freeFrom: number;
+  getScroller: () => HTMLElement | null;
 }
 
-// One wheel flick / swipe / key press = exactly one step. No free scrolling.
-export function useStepper({ count, lockMs, min = 0, initial = min }: Options) {
+// Stepped phase: one wheel flick / swipe / key press = exactly one step. Then free scroll takes over.
+export function useStepper({ count, lockMs, min = 0, initial = min, freeFrom, getScroller }: Options) {
   const [step, setStep] = useState(initial);
   const stepRef = useRef(initial);
   const lockedUntil = useRef(0);
+  const getScrollerRef = useRef(getScroller);
+  getScrollerRef.current = getScroller;
 
   const goTo = useCallback(
     (n: number) => {
@@ -25,44 +30,52 @@ export function useStepper({ count, lockMs, min = 0, initial = min }: Options) {
   );
 
   useEffect(() => {
-    const isLocked = () => performance.now() < lockedUntil.current;
+    const free = () => stepRef.current >= freeFrom;
+    const atTop = () => (getScrollerRef.current()?.scrollTop ?? 0) <= 1;
     const move = (dir: 1 | -1) => {
-      if (!isLocked()) goTo(stepRef.current + dir);
+      if (performance.now() >= lockedUntil.current) goTo(stepRef.current + dir);
     };
 
-    // Wheel: a continuous stream (mouse spin or trackpad inertia) counts as ONE gesture.
     let lastWheel = 0;
     let consumed = false;
+    let gestureAtTop = false;
     const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
       const now = performance.now();
-      if (now - lastWheel > 120) consumed = false;
+      const newGesture = now - lastWheel > 120;
+      if (newGesture) { consumed = false; gestureAtTop = atTop(); }
       lastWheel = now;
+      if (free()) {
+        // Free scroll: let the browser scroll. Only an upward flick that STARTED at the top steps back.
+        if (!(e.deltaY < 0 && gestureAtTop && stepRef.current > min)) return;
+      }
+      e.preventDefault();
       if (consumed || Math.abs(e.deltaY) < 4) return;
       consumed = true;
       move(e.deltaY > 0 ? 1 : -1);
     };
 
     let startY = 0;
-    const onTouchStart = (e: TouchEvent) => {
-      startY = e.touches[0].clientY;
-    };
-    const onTouchMove = (e: TouchEvent) => e.preventDefault();
+    let startAtTop = false;
+    const onTouchStart = (e: TouchEvent) => { startY = e.touches[0].clientY; startAtTop = atTop(); };
+    const onTouchMove = (e: TouchEvent) => { if (!free()) e.preventDefault(); };
     const onTouchEnd = (e: TouchEvent) => {
       const dy = startY - e.changedTouches[0].clientY;
-      if (Math.abs(dy) > 40) move(dy > 0 ? 1 : -1);
+      if (Math.abs(dy) <= 40) return;
+      if (free()) { if (dy < 0 && startAtTop) move(-1); }
+      else move(dy > 0 ? 1 : -1);
     };
 
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
-      const onControl = !!t && /^(BUTTON|A|INPUT|SELECT|TEXTAREA)$/.test(t.tagName);
-      if (e.key === "ArrowDown" || e.key === "PageDown" || (e.key === " " && !onControl)) {
-        e.preventDefault();
-        move(1);
-      } else if (e.key === "ArrowUp" || e.key === "PageUp") {
-        e.preventDefault();
-        move(-1);
+      const onControl = !!t && /^(BUTTON|A|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(t.tagName);
+      const down = e.key === "ArrowDown" || e.key === "PageDown" || (e.key === " " && !onControl);
+      const up = e.key === "ArrowUp" || e.key === "PageUp";
+      if (free()) {
+        if (up && atTop() && stepRef.current > min) { e.preventDefault(); move(-1); }
+        return; // everything else scrolls natively
       }
+      if (down) { e.preventDefault(); move(1); }
+      else if (up) { e.preventDefault(); move(-1); }
     };
 
     window.addEventListener("wheel", onWheel, { passive: false });
@@ -77,7 +90,7 @@ export function useStepper({ count, lockMs, min = 0, initial = min }: Options) {
       window.removeEventListener("touchend", onTouchEnd);
       window.removeEventListener("keydown", onKey);
     };
-  }, [goTo]);
+  }, [goTo, freeFrom, min]);
 
   return { step, goTo };
 }
